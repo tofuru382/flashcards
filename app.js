@@ -12,7 +12,8 @@ const COOKIE_PREFIX = SUBJECT_KEY + "_p";
 const SET_COOKIE = SUBJECT_KEY + "_set";
 const LS_KEY = SUBJECT_KEY + "_progress";
 const DENSE = !!SUBJECT.dense;          // 語数が多い教科はコンパクト形式で保存
-const VOCAB = SUBJECT.type === "vocab";  // 単語帳（例文・発音つき）
+const VOCAB = SUBJECT.type === "vocab";  // 単語帳（例文つき）
+const SPEECH = false;                    // 発音ボタン（true にすると表示）
 const BACKUP_TAG = SUBJECT_KEY.toUpperCase() + (DENSE ? "2:" : "1:");
 
 document.body.insertAdjacentHTML("afterbegin", `
@@ -68,7 +69,7 @@ document.body.insertAdjacentHTML("afterbegin", `
     <div class="flip" id="flip">
       <div class="face front">
         <div class="tag"><span id="fDeck"></span><span class="st" id="fSt"></span></div>
-        <div class="main"><div class="q" id="fQ"></div></div>
+        <div class="main"><div class="q" id="fQ"></div><div class="ex hidden" id="fEx"></div></div>
         <div class="hint">タップでめくる ／ めくらずに ✕△○ を押してもOK</div>
       </div>
       <div class="face backside">
@@ -383,9 +384,14 @@ function renderCard() {
   const ba = $("bA");
   ba.innerHTML = S.reverse ? qHTML : aHTML;
   ba.className = "a" + (plain(S.reverse ? c.q : c.a).length > 22 ? " small" : "") + (VOCAB && S.reverse ? " vocab" : "");
-  const bx = $("bEx");
+  // 例文：表面には英文（日本語→英語のときは和訳だけ）、裏面には英文と和訳
+  const enHTML = c.ex ? `<p class="en">${esc(c.ex).replace(/\[([^\]]+)\]/g, "<b>$1</b>")}${sayBtn(c.ex.replace(/[\[\]]/g, ""), "例文を読み上げ")}</p>` : "";
+  const jaHTML = c.exj ? `<p class="ja">${esc(c.exj)}</p>` : "";
+  const fx = $("fEx"), bx = $("bEx");
+  fx.classList.toggle("hidden", !c.ex);
+  fx.innerHTML = S.reverse ? jaHTML : enHTML;
   bx.classList.toggle("hidden", !c.ex);
-  bx.innerHTML = c.ex ? `<p class="en">${esc(c.ex).replace(/\[([^\]]+)\]/g, "<b>$1</b>")}<button class="say" data-say="${esc(c.ex.replace(/[\[\]]/g, ""))}" aria-label="例文を読み上げ">🔊</button></p><p class="ja">${esc(c.exj || "")}</p>` : "";
+  bx.innerHTML = enHTML + jaHTML;
   $("bN").textContent = c.n || "";
   $("bN").classList.toggle("hidden", !c.n);
   $("bW").textContent = p.w; $("bC").textContent = p.c;
@@ -403,8 +409,11 @@ $("flip").onclick = e => {
   flip();
 };
 /* ---------- 発音（ブラウザの読み上げ機能） ---------- */
+function sayBtn(text, label) {
+  return SPEECH ? `<button class="say" data-say="${esc(text)}" aria-label="${label}">🔊</button>` : "";
+}
 function wordHTML(w) {
-  return `<span class="word">${esc(w)}</span><button class="say" data-say="${esc(w)}" aria-label="発音を聞く">🔊</button>`;
+  return `<span class="word">${esc(w)}</span>${sayBtn(w, "発音を聞く")}`;
 }
 function speak(text) {
   try {

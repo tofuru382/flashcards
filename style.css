@@ -163,3 +163,6 @@ ruby rt{font-size:.48em;font-weight:500;letter-spacing:0;color:inherit;opacity:.
 .ex .en b{color:var(--red)}
 .ex .en .say{width:26px;height:26px;font-size:11px;margin-left:6px}
 .ex .ja{font-size:13px;color:var(--sub);margin-top:4px;line-height:1.6}
+.front .ex{margin-top:22px}
+.front .ex .en{font-size:17px}
+.front .ex .ja{font-size:15px;margin-top:0;color:var(--ink)}
