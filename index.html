@@ -29,17 +29,19 @@
     <h1>教科を<em>えらぶ</em></h1>
   </header>
   <div class="subjects" id="subjects"></div>
-  <p class="note">学習記録は教科ごとに、この端末のブラウザのクッキーに保存されます。</p>
+  <p class="note">学習記録は教科ごとに、この端末のブラウザのクッキーに保存されます。<br>ここに表示される進み具合は、各教科のページを最後に開いたときのものです。</p>
 </main>
 
 <script src="data/kenpo.js"></script>
 <script src="data/edo.js"></script>
+<script src="data/eitan.js"></script>
 <script>
 "use strict";
-const ORDER = ["kenpo", "edo"];
+const ORDER = ["kenpo", "edo", "eitan"];
 const DESC = {
   kenpo: "大日本帝国憲法／日本国憲法の制定・基本原理／前文の穴埋め",
   edo: "幕府の開設〜天保の改革（プリント第16〜21回）",
+  eitan: "単語・熟語・分野別（例文・発音つき）",
 };
 function getCookie(name) {
   const m = document.cookie.split("; ").find(c => c.startsWith(name + "="));
@@ -56,9 +58,15 @@ function knownMap(key) {
 const box = document.getElementById("subjects");
 for (const key of ORDER) {
   const S = window.SUBJECTS[key]; if (!S) continue;
-  const m = knownMap(key);
+  // 各教科のページが保存した集計を使う（クッキーは教科のフォルダにあるので、ここからは読めない）
+  let sum = null;
+  try { sum = JSON.parse(localStorage.getItem(key + "_summary")); } catch (e) {}
   let k = 0, mid = 0;
-  for (const c of S.cards) { if (m[c.id] === 2) k++; else if (m[c.id] === 1) mid++; }
+  if (sum && typeof sum.k === "number") { k = sum.k; mid = sum.m; }
+  else if (!S.dense) {
+    const m = knownMap(key);
+    for (const c of S.cards) { if (m[c.id] === 2) k++; else if (m[c.id] === 1) mid++; }
+  }
   const n = S.cards.length;
   const a = document.createElement("a");
   a.className = "subj"; a.href = key + "/";

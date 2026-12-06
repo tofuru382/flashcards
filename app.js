@@ -11,7 +11,9 @@ const CARDS = SUBJECT.cards;
 const COOKIE_PREFIX = SUBJECT_KEY + "_p";
 const SET_COOKIE = SUBJECT_KEY + "_set";
 const LS_KEY = SUBJECT_KEY + "_progress";
-const BACKUP_TAG = SUBJECT_KEY.toUpperCase() + "1:";
+const DENSE = !!SUBJECT.dense;          // 語数が多い教科はコンパクト形式で保存
+const VOCAB = SUBJECT.type === "vocab";  // 単語帳（例文・発音つき）
+const BACKUP_TAG = SUBJECT_KEY.toUpperCase() + (DENSE ? "2:" : "1:");
 
 document.body.insertAdjacentHTML("afterbegin", `
 <!-- ============ HOME ============ -->
@@ -75,6 +77,7 @@ document.body.insertAdjacentHTML("afterbegin", `
           <div class="qmini" id="bQ"></div>
           <div class="a" id="bA"></div>
           <div class="n hidden" id="bN"></div>
+          <div class="ex hidden" id="bEx"></div>
         </div>
         <div class="meta"><span>✕ 間違えた <b id="bW">0</b>回</span><span>○ 覚えた <b id="bC">0</b>回</span></div>
       </div>
@@ -148,11 +151,17 @@ document.body.insertAdjacentHTML("afterbegin", `
 document.title = `${SUBJECT.short}フラッシュカード｜${SUBJECT.name}`;
 document.getElementById("lead").textContent = SUBJECT.lead;
 document.getElementById("title").innerHTML = SUBJECT.titleHTML;
+if (VOCAB) { // 単語帳ではふりがな不要、逆向きの表示名を変える
+  document.getElementById("tRuby").classList.add("hidden");
+  document.getElementById("tReverse").lastChild.textContent = "日本語 → 英語";
+}
 const MAX_AGE = 60 * 60 * 24 * 400; // 約400日（ブラウザ上限）
 const CHUNK = 3000;
 
-function setCookie(name, value, maxAge = MAX_AGE) {
-  document.cookie = `${name}=${value}; max-age=${maxAge}; path=/; SameSite=Lax` + (location.protocol === "https:" ? "; Secure" : "");
+// クッキーは教科のページのフォルダだけに送られるようにする（例：/flashcards/kenpo/）
+const COOKIE_PATH = location.pathname.replace(/[^/]*$/, "") || "/";
+function setCookie(name, value, maxAge = MAX_AGE, path = COOKIE_PATH) {
+  document.cookie = `${name}=${value}; max-age=${maxAge}; path=${path}; SameSite=Lax` + (location.protocol === "https:" ? "; Secure" : "");
 }
 function getCookie(name) {
   const m = document.cookie.split("; ").find(c => c.startsWith(name + "="));
@@ -162,7 +171,32 @@ function getCookie(name) {
 const byId = Object.fromEntries(CARDS.map(c => [c.id, c]));
 let P = {}; // id -> {s, c, w}
 
+/* コンパクト形式（DENSE）：カードの並び順に 1枚2文字。
+   値 = 状態(0-2) + 3×(覚えた回数 + 36×間違えた回数)  ※回数は35で頭打ち */
+const B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+function serializeDense() {
+  const pairs = CARDS.map(c => {
+    const v = P[c.id];
+    const code = v ? v.s + 3 * (Math.min(v.c, 35) + 36 * Math.min(v.w, 35)) : 0;
+    return B64[code >> 6] + B64[code & 63];
+  });
+  while (pairs.length && pairs[pairs.length - 1] === "AA") pairs.pop();
+  return pairs.join("");
+}
+function parseDense(str) {
+  const out = {};
+  for (let i = 0; i < CARDS.length && 2 * i + 1 < str.length; i++) {
+    const hi = B64.indexOf(str[2 * i]), lo = B64.indexOf(str[2 * i + 1]);
+    if (hi < 0 || lo < 0) continue;
+    const code = hi * 64 + lo;
+    if (!code) continue;
+    const r = Math.floor(code / 3);
+    out[CARDS[i].id] = { s: code % 3, c: r % 36, w: Math.floor(r / 36) };
+  }
+  return out;
+}
 function serialize() {
+  if (DENSE) return serializeDense();
   return Object.entries(P)
     .filter(([id, v]) => byId[id] && (v.s || v.c || v.w))
     .map(([id, v]) => `${id}-${v.s}-${v.c}-${v.w}`).join(".");
@@ -170,6 +204,7 @@ function serialize() {
 function parse(str) {
   const out = {};
   if (!str) return out;
+  if (DENSE) return parseDense(str);
   for (const part of str.split(".")) {
     const [id, s, c, w] = part.split("-");
     if (!byId[id]) continue;
@@ -187,9 +222,19 @@ function saveProgress() {
   const s = serialize();
   let i = 0;
   for (let p = 0; p < s.length; p += CHUNK, i++) setCookie(COOKIE_PREFIX + i, s.slice(p, p + CHUNK));
-  if (!s.length) i = 0;
-  while (getCookie(COOKIE_PREFIX + i) !== null) { setCookie(COOKIE_PREFIX + i, "", 0); i++; }
-  try { localStorage.setItem(LS_KEY, s); } catch (e) {} // 予備
+  for (; i < 20; i++) if (getCookie(COOKIE_PREFIX + i) !== null) setCookie(COOKIE_PREFIX + i, "", 0);
+  try {
+    localStorage.setItem(LS_KEY, s); // 予備
+    localStorage.setItem(SUBJECT_KEY + "_summary", JSON.stringify(counts(CARDS))); // トップページ用
+  } catch (e) {}
+}
+// 以前は path=/ で保存していたので、教科フォルダの path に移し替える
+function migrateCookiePath() {
+  if (COOKIE_PATH === "/") return;
+  const had = getCookie(COOKIE_PREFIX + "0") !== null || getCookie(SET_COOKIE) !== null;
+  for (let i = 0; i < 20; i++) setCookie(COOKIE_PREFIX + i, "", 0, "/");
+  setCookie(SET_COOKIE, "", 0, "/");
+  if (had) saveSettings();
 }
 const prog = id => P[id] || { s: 0, c: 0, w: 0 };
 
@@ -278,7 +323,12 @@ function renderHome() {
   $("startAll").style.opacity = allN ? 1 : .5;
 
   const box = $("decks"); box.innerHTML = "";
+  let group = null;
   for (const d of DECKS) {
+    if (d.group && d.group !== group) {
+      group = d.group;
+      box.insertAdjacentHTML("beforeend", `<div class="label grp">${esc(group)}</div>`);
+    }
     const cards = CARDS.filter(c => c.d === d.id);
     const r = counts(cards), n = filterCards(cards).length;
     const b = document.createElement("button");
@@ -287,7 +337,7 @@ function renderHome() {
       <div class="row"><div class="bar"><span class="k" style="width:${r.k / r.n * 100}%"></span><span class="m" style="width:${r.m / r.n * 100}%"></span></div>
       <div class="cnt">${r.k}/${r.n}${S.mode !== "all" ? `・出題${n}` : ""}</div></div>
       ${!n ? `<div class="empty">${S.mode === "todo" ? "全部覚えた！" : "間違えたカードなし"}</div>` : ""}`;
-    b.onclick = () => startSession(cards, d.name);
+    b.onclick = () => startSession(cards, (d.group ? d.sub.split("：")[0] + " " : "") + d.name);
     box.appendChild(b);
   }
 }
@@ -325,14 +375,17 @@ function renderCard() {
     $(k + "Deck").textContent = d.name;
     const st = $(k + "St"); st.className = "st s" + p.s; st.textContent = ST_LABEL[p.s];
   }
-  const qHTML = fmt(c.q, d), aHTML = fmt(c.a);
+  const qHTML = VOCAB ? wordHTML(c.q) : fmt(c.q, d), aHTML = fmt(c.a);
   const fq = $("fQ");
   fq.innerHTML = S.reverse ? aHTML : qHTML;
-  fq.className = "q" + (d.kanji && !S.reverse ? " kanji" : "");
+  fq.className = "q" + (d.kanji && !S.reverse ? " kanji" : "") + (VOCAB && !S.reverse ? " vocab" : "");
   $("bQ").innerHTML = S.reverse ? aHTML : qHTML;
   const ba = $("bA");
   ba.innerHTML = S.reverse ? qHTML : aHTML;
-  ba.className = "a" + (plain(S.reverse ? c.q : c.a).length > 22 ? " small" : "");
+  ba.className = "a" + (plain(S.reverse ? c.q : c.a).length > 22 ? " small" : "") + (VOCAB && S.reverse ? " vocab" : "");
+  const bx = $("bEx");
+  bx.classList.toggle("hidden", !c.ex);
+  bx.innerHTML = c.ex ? `<p class="en">${esc(c.ex).replace(/\[([^\]]+)\]/g, "<b>$1</b>")}<button class="say" data-say="${esc(c.ex.replace(/[\[\]]/g, ""))}" aria-label="例文を読み上げ">🔊</button></p><p class="ja">${esc(c.exj || "")}</p>` : "";
   $("bN").textContent = c.n || "";
   $("bN").classList.toggle("hidden", !c.n);
   $("bW").textContent = p.w; $("bC").textContent = p.c;
@@ -344,7 +397,23 @@ function flip() {
   flipped = !flipped;
   $("flip").classList.toggle("turned", flipped);
 }
-$("flip").onclick = flip;
+$("flip").onclick = e => {
+  const say = e.target.closest(".say");
+  if (say) { speak(say.dataset.say); return; } // 発音ボタンではめくらない
+  flip();
+};
+/* ---------- 発音（ブラウザの読み上げ機能） ---------- */
+function wordHTML(w) {
+  return `<span class="word">${esc(w)}</span><button class="say" data-say="${esc(w)}" aria-label="発音を聞く">🔊</button>`;
+}
+function speak(text) {
+  try {
+    const t = String(text).replace(/\(.*?\)|[～~]/g, " ").replace(/\b(A|B)\b/g, "").replace(/\s+/g, " ").trim();
+    const u = new SpeechSynthesisUtterance(t);
+    u.lang = "en-US"; u.rate = 0.9;
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  } catch (e) { toast("この端末では読み上げが使えません"); }
+}
 
 function answer(r) {
   const c = Q[qi];
@@ -431,7 +500,7 @@ $("copyBtn").onclick = async () => {
   catch (e) { $("exportBox").select(); document.execCommand("copy"); toast("コピーしました"); }
 };
 $("importBtn").onclick = () => {
-  const v = $("importBox").value.trim().replace(/^[A-Z]+1:/, "");
+  const v = $("importBox").value.trim().replace(/^[A-Z]+\d:/, "");
   const data = parse(v);
   if (!Object.keys(data).length) return toast("コードが読み取れませんでした");
   P = data; saveProgress(); $("dlgBackup").close(); renderHome(); toast(`${Object.keys(data).length}枚分の記録を復元しました`);
@@ -441,4 +510,4 @@ $("cancelReset").onclick = () => $("dlgReset").close();
 $("doReset").onclick = () => { P = {}; saveProgress(); $("dlgReset").close(); renderHome(); toast("記録をリセットしました"); };
 
 /* ---------- init ---------- */
-loadProgress(); loadSettings(); renderHome();
+loadProgress(); loadSettings(); migrateCookiePath(); saveProgress(); renderHome();
