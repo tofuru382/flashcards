@@ -33,6 +33,11 @@ document.body.insertAdjacentHTML("afterbegin", `
     <div class="bar"><span class="k" id="ovK"></span><span class="m" id="ovM"></span></div>
   </section>
 
+  <div class="resume hidden" id="resume">
+    <div class="rt"><small>前回の続き</small><b id="rTitle"></b><span id="rPos"></span></div>
+    <div class="rb"><button id="rDrop">やめる</button><button id="rGo" class="go">続きから ›</button></div>
+  </div>
+
   <div class="label">出題するカード</div>
   <div class="seg" id="modeSeg">
     <button data-mode="all">すべて</button>
@@ -309,6 +314,7 @@ function filterCards(cards) {
 
 /* ---------- HOME ---------- */
 function renderHome() {
+  renderResume();
   const all = counts(CARDS);
   $("ovKnown").innerHTML = `${all.k}<small>/ ${all.n} 覚えた</small>`;
   setBar($("ovK"), $("ovM"), all);
@@ -354,6 +360,46 @@ $("startAll").onclick = () => startSession(CARDS, "全単元");
 let Q = [], qi = 0, title = "", res = [], snap = [], flipped = false;
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
+/* ---------- 途中から再開 ----------
+   出題中の並び・位置・回答をこの端末に保存（localStorage）。1周終えると消す */
+const SES_KEY = SUBJECT_KEY + "_session";
+function saveSession() {
+  try {
+    localStorage.setItem(SES_KEY, JSON.stringify({ ids: Q.map(c => c.id), qi, res, snap, title, at: Date.now() }));
+  } catch (e) {}
+}
+function clearSession() { try { localStorage.removeItem(SES_KEY); } catch (e) {} }
+function loadSession() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SES_KEY));
+    if (!s || !Array.isArray(s.ids)) return null;
+    // データが変わって無くなったカードは除く（回答も一緒に）
+    const keep = s.ids.map((id, i) => byId[id] ? i : -1).filter(i => i >= 0);
+    if (!keep.length) return null;
+    return {
+      Q: keep.map(i => byId[s.ids[i]]),
+      res: keep.map(i => (s.res || [])[i] || null),
+      snap: keep.map(i => (s.snap || [])[i] || null),
+      qi: Math.min(Math.max(0, s.qi | 0), keep.length - 1),
+      title: s.title || "",
+    };
+  } catch (e) { return null; }
+}
+function renderResume() {
+  const s = loadSession();
+  $("resume").classList.toggle("hidden", !s);
+  if (!s) return;
+  const done = s.res.filter(Boolean).length;
+  $("rTitle").textContent = s.title;
+  $("rPos").textContent = `${s.qi + 1}枚目から（${s.Q.length}枚中 ${done}枚回答済み）`;
+}
+$("rGo").onclick = () => {
+  const s = loadSession(); if (!s) return renderResume();
+  Q = s.Q; res = s.res; snap = s.snap; qi = s.qi; title = s.title;
+  show("study"); renderCard();
+};
+$("rDrop").onclick = () => { clearSession(); renderResume(); };
+
 function startSession(cards, name, raw = false) {
   let list = raw ? cards.slice() : filterCards(cards).slice();
   if (!list.length) return toast("出題するカードがありません");
@@ -361,7 +407,7 @@ function startSession(cards, name, raw = false) {
   if (S.shuffle) shuffle(list);
   Q = list; qi = 0; title = name;
   res = new Array(Q.length).fill(null); snap = new Array(Q.length).fill(null);
-  show("study"); renderCard();
+  show("study"); renderCard(); saveSession();
 }
 function renderCard() {
   const c = Q[qi], p = prog(c.id), d = deckOf(c.d);
@@ -373,7 +419,7 @@ function renderCard() {
   $("sPos").textContent = `${qi + 1} / ${Q.length}`;
   $("sProg").style.width = (qi / Q.length * 100) + "%";
   for (const k of ["f", "b"]) {
-    $(k + "Deck").textContent = d.name;
+    $(k + "Deck").textContent = VOCAB ? `${d.sub.split("：")[0]} No.${c.no}` : d.name;
     const st = $(k + "St"); st.className = "st s" + p.s; st.textContent = ST_LABEL[p.s];
   }
   const qHTML = VOCAB ? wordHTML(c.q) : fmt(c.q, d), aHTML = fmt(c.a);
@@ -443,7 +489,7 @@ function go(delta) {
   const n = qi + delta;
   if (n < 0) return;
   if (n >= Q.length) return finish();
-  qi = n; renderCard();
+  qi = n; renderCard(); saveSession();
 }
 document.querySelectorAll("#answers button").forEach(b => b.onclick = e => { e.stopPropagation(); answer(b.dataset.r); });
 $("prevBtn").onclick = () => go(-1);
@@ -465,10 +511,11 @@ function finish() {
   $("retryNg").classList.toggle("hidden", !ng.length || ng.length === both.length);
   $("retryNg").textContent = `✕だけもう一周（${ng.length}枚）`;
   $("retryNg").onclick = () => startSession(ng, base + "（もう一周：✕）", true);
+  clearSession();
   show("done");
 }
-$("backLast").onclick = () => { qi = Q.length - 1; show("study"); renderCard(); };
-$("quit").onclick = () => { renderHome(); show("home"); };
+$("backLast").onclick = () => { qi = Q.length - 1; show("study"); renderCard(); saveSession(); };
+$("quit").onclick = () => { saveSession(); renderHome(); show("home"); toast("次は「続きから」で再開できます"); };
 $("toHome").onclick = () => { renderHome(); show("home"); };
 
 document.addEventListener("keydown", e => {

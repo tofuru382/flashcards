@@ -166,3 +166,12 @@ ruby rt{font-size:.48em;font-weight:500;letter-spacing:0;color:inherit;opacity:.
 .front .ex{margin-top:22px}
 .front .ex .en{font-size:17px}
 .front .ex .ja{font-size:15px;margin-top:0;color:var(--ink)}
+
+/* ---------- 途中から再開 ---------- */
+.resume{margin-top:16px;background:var(--ink);color:#fff;border-radius:16px;padding:14px 14px 12px;box-shadow:var(--shadow)}
+.resume .rt small{display:block;font-size:11px;opacity:.7;letter-spacing:.08em}
+.resume .rt b{display:block;font-size:16px;margin:1px 0}
+.resume .rt span{font-size:12px;opacity:.8}
+.resume .rb{display:flex;gap:8px;margin-top:10px}
+.resume .rb button{flex:1;padding:10px;border-radius:10px;font-weight:700;font-size:14px;background:rgba(255,255,255,.12);color:#fff}
+.resume .rb .go{flex:2;background:var(--red)}
