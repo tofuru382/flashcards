@@ -41,6 +41,7 @@ document.body.insertAdjacentHTML("afterbegin", `
   <div class="label">出題するカード</div>
   <div class="seg" id="modeSeg">
     <button data-mode="all">すべて</button>
+    <button data-mode="new">未学習</button>
     <button data-mode="todo">覚えてない</button>
     <button data-mode="wrong">間違えた</button>
   </div>
@@ -249,7 +250,7 @@ function loadSettings() {
   const v = getCookie(SET_COOKIE);
   if (!v) return;
   const [m, sh, rv, rb] = v.split("-");
-  if (["all", "todo", "wrong"].includes(m)) S.mode = m;
+  if (["all", "new", "todo", "wrong"].includes(m)) S.mode = m;
   S.shuffle = sh === "1"; S.reverse = rv === "1"; S.ruby = rb !== "0";
 }
 function saveSettings() { setCookie(SET_COOKIE, `${S.mode}-${S.shuffle ? 1 : 0}-${S.reverse ? 1 : 0}-${S.ruby ? 1 : 0}`); }
@@ -306,7 +307,10 @@ function setBar(kEl, mEl, r) {
   kEl.style.width = (r.k / r.n * 100) + "%";
   mEl.style.width = (r.m / r.n * 100) + "%";
 }
+// 未学習 = 一度も ✕△○ を押していないカード（「次へ」で飛ばしただけのものも含む）
+const untouched = id => { const p = prog(id); return !p.s && !p.c && !p.w; };
 function filterCards(cards) {
+  if (S.mode === "new") return cards.filter(c => untouched(c.id));
   if (S.mode === "todo") return cards.filter(c => prog(c.id).s !== 2);
   if (S.mode === "wrong") return cards.filter(c => prog(c.id).w > 0);
   return cards;
@@ -343,7 +347,7 @@ function renderHome() {
     b.innerHTML = `<div class="sub">${esc(d.sub)}</div><div class="name">${esc(d.name)}</div>
       <div class="row"><div class="bar"><span class="k" style="width:${r.k / r.n * 100}%"></span><span class="m" style="width:${r.m / r.n * 100}%"></span></div>
       <div class="cnt">${r.k}/${r.n}${S.mode !== "all" ? `・出題${n}` : ""}</div></div>
-      ${!n ? `<div class="empty">${S.mode === "todo" ? "全部覚えた！" : "間違えたカードなし"}</div>` : ""}`;
+      ${!n ? `<div class="empty">${{ new: "全部1回はやった！", todo: "全部覚えた！", wrong: "間違えたカードなし" }[S.mode]}</div>` : ""}`;
     b.onclick = () => startSession(cards, (d.group ? d.sub.split("：")[0] + " " : "") + d.name);
     box.appendChild(b);
   }

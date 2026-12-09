@@ -175,3 +175,4 @@ ruby rt{font-size:.48em;font-weight:500;letter-spacing:0;color:inherit;opacity:.
 .resume .rb{display:flex;gap:8px;margin-top:10px}
 .resume .rb button{flex:1;padding:10px;border-radius:10px;font-weight:700;font-size:14px;background:rgba(255,255,255,.12);color:#fff}
 .resume .rb .go{flex:2;background:var(--red)}
+.seg button{white-space:nowrap}
