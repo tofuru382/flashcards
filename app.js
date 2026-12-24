@@ -309,6 +309,18 @@ function setBar(kEl, mEl, r) {
 }
 // 未学習 = 一度も ✕△○ を押していないカード（「次へ」で飛ばしただけのものも含む）
 const untouched = id => { const p = prog(id); return !p.s && !p.c && !p.w; };
+// 単元のカード（ids があればその並び、なければ単元番号で）
+function deckCards(d) {
+  return d.ids ? d.ids.map(id => byId[id]).filter(Boolean) : CARDS.filter(c => c.d === d.id);
+}
+// 単元グループの折りたたみ（最初は先頭のグループだけ開く）
+const FOLD_KEY = SUBJECT_KEY + "_fold";
+function loadFold() {
+  try { const v = JSON.parse(localStorage.getItem(FOLD_KEY)); if (Array.isArray(v)) return new Set(v); } catch (e) {}
+  const groups = [...new Set(DECKS.map(d => d.group).filter(Boolean))];
+  return new Set(groups.slice(1));
+}
+function saveFold(f) { try { localStorage.setItem(FOLD_KEY, JSON.stringify([...f])); } catch (e) {} }
 function filterCards(cards) {
   if (S.mode === "new") return cards.filter(c => untouched(c.id));
   if (S.mode === "todo") return cards.filter(c => prog(c.id).s !== 2);
@@ -334,13 +346,20 @@ function renderHome() {
   $("startAll").style.opacity = allN ? 1 : .5;
 
   const box = $("decks"); box.innerHTML = "";
+  const fold = loadFold();
   let group = null;
   for (const d of DECKS) {
     if (d.group && d.group !== group) {
       group = d.group;
-      box.insertAdjacentHTML("beforeend", `<div class="label grp">${esc(group)}</div>`);
+      const g = group, cnt = DECKS.filter(x => x.group === g).length;
+      const h = document.createElement("button");
+      h.className = "label grp" + (fold.has(g) ? " folded" : "");
+      h.innerHTML = `<span class="arw">${fold.has(g) ? "▸" : "▾"}</span>${esc(g)}<small>${cnt}単元</small>`;
+      h.onclick = () => { fold.has(g) ? fold.delete(g) : fold.add(g); saveFold(fold); renderHome(); };
+      box.appendChild(h);
     }
-    const cards = CARDS.filter(c => c.d === d.id);
+    if (d.group && fold.has(d.group)) continue;
+    const cards = deckCards(d);
     const r = counts(cards), n = filterCards(cards).length;
     const b = document.createElement("button");
     b.className = "deck"; b.disabled = !n;
@@ -536,7 +555,7 @@ document.addEventListener("keydown", e => {
 /* ---------- STATS ---------- */
 function renderStats() {
   const dsel = $("fDeckSel").value, sort = $("fSort").value;
-  let list = CARDS.filter(c => dsel === "all" || c.d === dsel);
+  let list = dsel === "all" ? CARDS.slice() : deckCards(DECKS.find(d => d.id === dsel));
   const order = new Map(CARDS.map((c, i) => [c.id, i]));
   if (sort === "wrong") list.sort((a, b) => prog(b.id).w - prog(a.id).w || order.get(a.id) - order.get(b.id));
   if (sort === "status") list.sort((a, b) => ((prog(a.id).s + 2) % 3) - ((prog(b.id).s + 2) % 3) || prog(b.id).w - prog(a.id).w);

@@ -176,3 +176,6 @@ ruby rt{font-size:.48em;font-weight:500;letter-spacing:0;color:inherit;opacity:.
 .resume .rb button{flex:1;padding:10px;border-radius:10px;font-weight:700;font-size:14px;background:rgba(255,255,255,.12);color:#fff}
 .resume .rb .go{flex:2;background:var(--red)}
 .seg button{white-space:nowrap}
+button.label.grp{display:flex;align-items:center;gap:6px;width:100%;text-align:left;padding:8px 2px;margin-top:14px}
+button.label.grp .arw{width:14px;color:var(--red)}
+button.label.grp small{margin-left:auto;font-weight:400;color:var(--sub);font-size:11px}
