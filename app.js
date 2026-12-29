@@ -52,6 +52,8 @@ document.body.insertAdjacentHTML("afterbegin", `
     <button class="tog hidden" id="tHideEx"><span class="box"></span>例文を隠す</button>
   </div>
 
+  <button class="linkbtn hidlink hidden" id="openHidden"></button>
+
   <div class="label">単元</div>
   <button class="all-btn" id="startAll">全単元まとめて<small id="allCount"></small></button>
   <div class="decks" id="decks"></div>
@@ -99,9 +101,10 @@ document.body.insertAdjacentHTML("afterbegin", `
   </div>
   <div class="navrow">
     <button id="prevBtn">‹ 前へ</button>
+    <button id="hideBtn">隠す</button>
     <button id="nextBtn">次へ ›</button>
   </div>
-  <div class="kbd">スペース：めくる ／ 1・2・3：✕△○ ／ ← →：前へ・次へ</div>
+  <div class="kbd">スペース：めくる ／ 1・2・3：✕△○ ／ 4：隠す ／ ← →：前へ・次へ</div>
 </main>
 
 <!-- ============ DONE ============ -->
@@ -133,6 +136,7 @@ document.body.insertAdjacentHTML("afterbegin", `
       <option value="wrong">間違いが多い順</option>
       <option value="status">覚えてない順</option>
       <option value="order">ノート順</option>
+      <option value="hidden">隠したカード</option>
     </select>
   </div>
   <div class="list" id="list"></div>
@@ -150,7 +154,7 @@ document.body.insertAdjacentHTML("afterbegin", `
 </dialog>
 <dialog id="dlgReset">
   <h3>記録をリセット</h3>
-  <p>すべてのカードの「覚えた／まだ／間違えた回数」を消去します。元に戻せません。</p>
+  <p>すべてのカードの「覚えた／まだ／間違えた回数」を消去します。元に戻せません。隠したカードは隠したままです。</p>
   <div class="drow"><button id="cancelReset">やめる</button><button id="doReset" class="danger">リセット</button></div>
 </dialog>
 <div class="toast" id="toast"></div>
@@ -245,6 +249,44 @@ function migrateCookiePath() {
   setCookie(SET_COOKIE, "", 0, "/");
   if (had) saveSettings();
 }
+/* ---------- 隠したカード ----------
+   ✕△○ の記録とは別に保存。隠したカードはどのモードでも出題せず、枚数にも数えない。
+   DENSE は並び順のビット列（1文字=6枚）、それ以外は id を「.」でつなぐ */
+const HID_COOKIE = SUBJECT_KEY + "_hid";
+let H = new Set();
+const isHidden = id => H.has(id);
+const visible = cards => cards.filter(c => !H.has(c.id));
+function serializeHidden() {
+  if (!DENSE) return [...H].join(".");
+  let out = "";
+  for (let i = 0; i < CARDS.length; i += 6) {
+    let v = 0;
+    for (let j = 0; j < 6; j++) if (CARDS[i + j] && H.has(CARDS[i + j].id)) v |= 1 << j;
+    out += B64[v];
+  }
+  return out.replace(/A+$/, "");
+}
+function parseHidden(str) {
+  if (!DENSE) return new Set((str || "").split(".").filter(id => byId[id]));
+  const out = new Set();
+  [...(str || "")].forEach((ch, i) => {
+    const v = B64.indexOf(ch);
+    for (let j = 0; v > 0 && j < 6; j++) if (v >> j & 1 && CARDS[i * 6 + j]) out.add(CARDS[i * 6 + j].id);
+  });
+  return out;
+}
+function loadHidden() {
+  let s = getCookie(HID_COOKIE);
+  if (s === null) { try { s = localStorage.getItem(HID_COOKIE); } catch (e) {} }
+  H = parseHidden(s);
+}
+function saveHidden() {
+  const s = serializeHidden();
+  setCookie(HID_COOKIE, s, s ? MAX_AGE : 0);
+  try { localStorage.setItem(HID_COOKIE, s); } catch (e) {}
+  saveProgress(); // トップページ用の集計も更新
+}
+function setHidden(id, on) { on ? H.add(id) : H.delete(id); saveHidden(); }
 const prog = id => P[id] || { s: 0, c: 0, w: 0 };
 
 let S = { mode: "all", shuffle: true, reverse: false, ruby: true, hideEx: false };
@@ -302,12 +344,13 @@ function fmt(text, deck) { // deck を渡すと問題文として扱う
 
 function counts(cards) {
   let k = 0, m = 0;
-  for (const c of cards) { const s = prog(c.id).s; if (s === 2) k++; else if (s === 1) m++; }
-  return { k, m, n: cards.length };
+  const vis = visible(cards);
+  for (const c of vis) { const s = prog(c.id).s; if (s === 2) k++; else if (s === 1) m++; }
+  return { k, m, n: vis.length, h: cards.length - vis.length };
 }
 function setBar(kEl, mEl, r) {
-  kEl.style.width = (r.k / r.n * 100) + "%";
-  mEl.style.width = (r.m / r.n * 100) + "%";
+  kEl.style.width = (r.k / (r.n || 1) * 100) + "%";
+  mEl.style.width = (r.m / (r.n || 1) * 100) + "%";
 }
 // 未学習 = 一度も ✕△○ を押していないカード（「次へ」で飛ばしただけのものも含む）
 const untouched = id => { const p = prog(id); return !p.s && !p.c && !p.w; };
@@ -324,6 +367,7 @@ function loadFold() {
 }
 function saveFold(f) { try { localStorage.setItem(FOLD_KEY, JSON.stringify([...f])); } catch (e) {} }
 function filterCards(cards) {
+  cards = visible(cards);
   if (S.mode === "new") return cards.filter(c => untouched(c.id));
   if (S.mode === "todo") return cards.filter(c => prog(c.id).s !== 2);
   if (S.mode === "wrong") return cards.filter(c => prog(c.id).w > 0);
@@ -342,6 +386,9 @@ function renderHome() {
   $("tRuby").classList.toggle("on", S.ruby);
   $("tHideEx").classList.toggle("on", S.hideEx);
   document.body.classList.toggle("noruby", !S.ruby);
+
+  $("openHidden").classList.toggle("hidden", !H.size);
+  $("openHidden").textContent = `隠したカード ${H.size}枚を見る・戻す ›`;
 
   const allN = filterCards(CARDS).length;
   $("allCount").textContent = `${allN}枚`;
@@ -367,9 +414,9 @@ function renderHome() {
     const b = document.createElement("button");
     b.className = "deck"; b.disabled = !n;
     b.innerHTML = `<div class="sub">${esc(d.sub)}</div><div class="name">${esc(d.name)}</div>
-      <div class="row"><div class="bar"><span class="k" style="width:${r.k / r.n * 100}%"></span><span class="m" style="width:${r.m / r.n * 100}%"></span></div>
+      <div class="row"><div class="bar"><span class="k" style="width:${r.k / (r.n || 1) * 100}%"></span><span class="m" style="width:${r.m / (r.n || 1) * 100}%"></span></div>
       <div class="cnt">${r.k}/${r.n}${S.mode !== "all" ? `・出題${n}` : ""}</div></div>
-      ${!n ? `<div class="empty">${{ new: "全部1回はやった！", todo: "全部覚えた！", wrong: "間違えたカードなし" }[S.mode]}</div>` : ""}`;
+      ${!n ? `<div class="empty">${{ new: "全部1回はやった！", todo: "全部覚えた！", wrong: "間違えたカードなし" }[r.n ? S.mode : ""] || "全部隠した"}</div>` : ""}`;
     b.onclick = () => startSession(cards, (d.group ? d.sub.split("：")[0] + " " : "") + d.name);
     box.appendChild(b);
   }
@@ -428,7 +475,7 @@ $("rGo").onclick = () => {
 $("rDrop").onclick = () => { clearSession(); renderResume(); };
 
 function startSession(cards, name, raw = false) {
-  let list = raw ? cards.slice() : filterCards(cards).slice();
+  let list = raw ? visible(cards) : filterCards(cards).slice();
   if (!list.length) return toast("出題するカードがありません");
   if (S.mode === "wrong" && !raw) list.sort((a, b) => prog(b.id).w - prog(a.id).w);
   if (S.shuffle) shuffle(list);
@@ -470,6 +517,8 @@ function renderCard() {
   $("bN").classList.toggle("hidden", !c.n);
   $("bW").textContent = p.w; $("bC").textContent = p.c;
   document.querySelectorAll("#answers button").forEach(b => b.classList.toggle("chosen", b.dataset.r === res[qi]));
+  $("hideBtn").textContent = isHidden(c.id) ? "隠すのをやめる" : "隠す";
+  $("hideBtn").classList.toggle("on", isHidden(c.id));
   $("prevBtn").disabled = qi === 0;
   $("nextBtn").textContent = qi === Q.length - 1 ? "終わる ›" : "次へ ›";
 }
@@ -520,18 +569,26 @@ function go(delta) {
   qi = n; renderCard(); saveSession();
 }
 document.querySelectorAll("#answers button").forEach(b => b.onclick = e => { e.stopPropagation(); answer(b.dataset.r); });
+// 隠す：✕△○ の記録は変えずに、次から出題しないようにする
+function toggleHide() {
+  const id = Q[qi].id;
+  if (isHidden(id)) { setHidden(id, false); renderCard(); toast("また出題されます"); }
+  else { setHidden(id, true); go(1); toast("隠しました（次から出ません）"); }
+}
+$("hideBtn").onclick = toggleHide;
 $("prevBtn").onclick = () => go(-1);
 $("nextBtn").onclick = () => go(1);
 
 function finish() {
   const cnt = { ok: 0, mid: 0, ng: 0 };
   res.forEach(r => r && cnt[r]++);
-  const answered = cnt.ok + cnt.mid + cnt.ng, skipped = Q.length - answered;
+  const answered = cnt.ok + cnt.mid + cnt.ng, hid = Q.filter(c => isHidden(c.id)).length,
+    skipped = Q.filter((c, i) => !res[i] && !isHidden(c.id)).length;
   $("sProg").style.width = "100%";
   $("dOk").textContent = cnt.ok; $("dMid").textContent = cnt.mid; $("dNg").textContent = cnt.ng;
-  $("dSub").textContent = `${title}・${Q.length}枚を1周` + (skipped ? `（${skipped}枚は未回答）` : "");
-  const both = Q.filter((c, i) => res[i] === "ng" || res[i] === "mid");
-  const ng = Q.filter((c, i) => res[i] === "ng");
+  $("dSub").textContent = `${title}・${Q.length}枚を1周` + (skipped ? `（${skipped}枚は未回答）` : "") + (hid ? `・${hid}枚を隠した` : "");
+  const both = Q.filter((c, i) => (res[i] === "ng" || res[i] === "mid") && !isHidden(c.id));
+  const ng = Q.filter((c, i) => res[i] === "ng" && !isHidden(c.id));
   const base = title.replace(/（もう一周.*$/, "");
   $("retryBoth").classList.toggle("hidden", !both.length);
   $("retryBoth").textContent = `✕と△だけもう一周（${both.length}枚）`;
@@ -552,6 +609,7 @@ document.addEventListener("keydown", e => {
   else if (e.key === "1") answer("ng");
   else if (e.key === "2") answer("mid");
   else if (e.key === "3") answer("ok");
+  else if (e.key === "4") toggleHide();
   else if (e.key === "ArrowLeft") go(-1);
   else if (e.key === "ArrowRight") go(1);
   else if (e.key === "Escape") { renderHome(); show("home"); }
@@ -564,20 +622,29 @@ function renderStats() {
   const order = new Map(CARDS.map((c, i) => [c.id, i]));
   if (sort === "wrong") list.sort((a, b) => prog(b.id).w - prog(a.id).w || order.get(a.id) - order.get(b.id));
   if (sort === "status") list.sort((a, b) => ((prog(a.id).s + 2) % 3) - ((prog(b.id).s + 2) % 3) || prog(b.id).w - prog(a.id).w);
+  if (sort === "hidden") list = list.filter(c => isHidden(c.id));
+  if (!list.length) { $("list").innerHTML = `<p class="note">隠したカードはありません</p>`; return; }
   $("list").innerHTML = list.map(c => {
     const p = prog(c.id);
     return `<div class="item"><span class="st s${p.s}">${ST_LABEL[p.s]}</span>
       <div><div class="qq">${fmt(c.q, deckOf(c.d))}</div><div class="aa">${fmt(c.a)}</div></div>
-      <div class="cc"><span class="w">✕${p.w}</span><br>○${p.c}</div></div>`;
+      <div class="cc"><span class="w">✕${p.w}</span><br>○${p.c}${isHidden(c.id) ? `<br><button class="unhide" data-id="${c.id}">戻す</button>` : ""}</div></div>`;
   }).join("");
 }
 $("fDeckSel").innerHTML = `<option value="all">全単元</option>` + DECKS.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join("");
 $("fDeckSel").onchange = renderStats; $("fSort").onchange = renderStats;
-$("openStats").onclick = () => { renderStats(); show("stats"); };
+$("list").onclick = e => {
+  const b = e.target.closest(".unhide");
+  if (b) { setHidden(b.dataset.id, false); renderStats(); toast("また出題されます"); }
+};
+$("openHidden").onclick = () => { $("fDeckSel").value = "all"; $("fSort").value = "hidden"; renderStats(); show("stats"); };
+$("openStats").onclick = () => {
+  if ($("fSort").value === "hidden") $("fSort").value = "wrong";
+  renderStats(); show("stats"); };
 $("statsBack").onclick = () => { renderHome(); show("home"); };
 
 /* ---------- BACKUP / RESET ---------- */
-$("openBackup").onclick = () => { $("exportBox").value = BACKUP_TAG + (serialize() || "(記録なし)"); $("importBox").value = ""; $("dlgBackup").showModal(); };
+$("openBackup").onclick = () => { $("exportBox").value = BACKUP_TAG + (serialize() || "(記録なし)") + (H.size ? "~" + serializeHidden() : ""); $("importBox").value = ""; $("dlgBackup").showModal(); };
 $("closeBackup").onclick = () => $("dlgBackup").close();
 $("copyBtn").onclick = async () => {
   try { await navigator.clipboard.writeText($("exportBox").value); toast("コピーしました"); }
@@ -585,13 +652,14 @@ $("copyBtn").onclick = async () => {
 };
 $("importBtn").onclick = () => {
   const v = $("importBox").value.trim().replace(/^[A-Z]+\d:/, "");
-  const data = parse(v);
-  if (!Object.keys(data).length) return toast("コードが読み取れませんでした");
-  P = data; saveProgress(); $("dlgBackup").close(); renderHome(); toast(`${Object.keys(data).length}枚分の記録を復元しました`);
+  const [rec, hid] = v.split("~"); // ~ の後ろは隠したカード（前のコードには無いので、そのときは今のまま）
+  const data = parse(rec), hidden = hid === undefined ? null : parseHidden(hid);
+  if (!Object.keys(data).length && !(hidden && hidden.size)) return toast("コードが読み取れませんでした");
+  P = data; if (hidden) H = hidden; saveHidden(); $("dlgBackup").close(); renderHome(); toast(`${Object.keys(data).length}枚分の記録を復元しました`);
 };
 $("openReset").onclick = () => $("dlgReset").showModal();
 $("cancelReset").onclick = () => $("dlgReset").close();
 $("doReset").onclick = () => { P = {}; saveProgress(); $("dlgReset").close(); renderHome(); toast("記録をリセットしました"); };
 
 /* ---------- init ---------- */
-loadProgress(); loadSettings(); migrateCookiePath(); saveProgress(); renderHome();
+loadProgress(); loadHidden(); loadSettings(); migrateCookiePath(); saveProgress(); renderHome();

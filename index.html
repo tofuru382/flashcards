@@ -67,12 +67,12 @@ for (const key of ORDER) {
     const m = knownMap(key);
     for (const c of S.cards) { if (m[c.id] === 2) k++; else if (m[c.id] === 1) mid++; }
   }
-  const n = S.cards.length;
+  const n = S.cards.length - ((sum && sum.h) || 0); // 隠したカードは数えない
   const a = document.createElement("a");
   a.className = "subj"; a.href = key + "/";
   a.innerHTML = `<div class="lab">${S.name}</div><div class="t">${S.short}</div>
     <div class="d">${DESC[key] || ""}・${n}枚</div>
-    <div class="row"><div class="bar"><span class="k" style="width:${k / n * 100}%"></span><span class="m" style="width:${mid / n * 100}%"></span></div>
+    <div class="row"><div class="bar"><span class="k" style="width:${k / (n || 1) * 100}%"></span><span class="m" style="width:${mid / (n || 1) * 100}%"></span></div>
     <div class="cnt">${k}/${n} 覚えた</div></div><span class="go">›</span>`;
   box.appendChild(a);
 }
