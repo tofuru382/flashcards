@@ -179,3 +179,4 @@ ruby rt{font-size:.48em;font-weight:500;letter-spacing:0;color:inherit;opacity:.
 button.label.grp{display:flex;align-items:center;gap:6px;width:100%;text-align:left;padding:8px 2px;margin-top:14px}
 button.label.grp .arw{width:14px;color:var(--red)}
 button.label.grp small{margin-left:auto;font-weight:400;color:var(--sub);font-size:11px}
+.tog{white-space:nowrap}

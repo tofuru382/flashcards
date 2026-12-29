@@ -49,6 +49,7 @@ document.body.insertAdjacentHTML("afterbegin", `
     <button class="tog" id="tShuffle"><span class="box"></span>シャッフル</button>
     <button class="tog" id="tReverse"><span class="box"></span>答え → 問題</button>
     <button class="tog" id="tRuby"><span class="box"></span>ふりがな</button>
+    <button class="tog hidden" id="tHideEx"><span class="box"></span>例文を隠す</button>
   </div>
 
   <div class="label">単元</div>
@@ -160,7 +161,8 @@ document.getElementById("lead").textContent = SUBJECT.lead;
 document.getElementById("title").innerHTML = SUBJECT.titleHTML;
 if (VOCAB) { // 単語帳ではふりがな不要、逆向きの表示名を変える
   document.getElementById("tRuby").classList.add("hidden");
-  document.getElementById("tReverse").lastChild.textContent = "日本語 → 英語";
+  document.getElementById("tHideEx").classList.remove("hidden");
+  document.getElementById("tReverse").lastChild.textContent = "日 → 英";
 }
 const MAX_AGE = 60 * 60 * 24 * 400; // 約400日（ブラウザ上限）
 const CHUNK = 3000;
@@ -245,15 +247,15 @@ function migrateCookiePath() {
 }
 const prog = id => P[id] || { s: 0, c: 0, w: 0 };
 
-let S = { mode: "all", shuffle: true, reverse: false, ruby: true };
+let S = { mode: "all", shuffle: true, reverse: false, ruby: true, hideEx: false };
 function loadSettings() {
   const v = getCookie(SET_COOKIE);
   if (!v) return;
-  const [m, sh, rv, rb] = v.split("-");
+  const [m, sh, rv, rb, hx] = v.split("-");
   if (["all", "new", "todo", "wrong"].includes(m)) S.mode = m;
-  S.shuffle = sh === "1"; S.reverse = rv === "1"; S.ruby = rb !== "0";
+  S.shuffle = sh === "1"; S.reverse = rv === "1"; S.ruby = rb !== "0"; S.hideEx = hx === "1";
 }
-function saveSettings() { setCookie(SET_COOKIE, `${S.mode}-${S.shuffle ? 1 : 0}-${S.reverse ? 1 : 0}-${S.ruby ? 1 : 0}`); }
+function saveSettings() { setCookie(SET_COOKIE, `${S.mode}-${S.shuffle ? 1 : 0}-${S.reverse ? 1 : 0}-${S.ruby ? 1 : 0}-${S.hideEx ? 1 : 0}`); }
 
 /* ========================================================= */
 const $ = id => document.getElementById(id);
@@ -338,6 +340,7 @@ function renderHome() {
   $("tShuffle").classList.toggle("on", S.shuffle);
   $("tReverse").classList.toggle("on", S.reverse);
   $("tRuby").classList.toggle("on", S.ruby);
+  $("tHideEx").classList.toggle("on", S.hideEx);
   document.body.classList.toggle("noruby", !S.ruby);
 
   const allN = filterCards(CARDS).length;
@@ -375,6 +378,7 @@ document.querySelectorAll("#modeSeg button").forEach(b => b.onclick = () => { S.
 $("tShuffle").onclick = () => { S.shuffle = !S.shuffle; saveSettings(); renderHome(); };
 $("tReverse").onclick = () => { S.reverse = !S.reverse; saveSettings(); renderHome(); };
 $("tRuby").onclick = () => { S.ruby = !S.ruby; saveSettings(); renderHome(); };
+$("tHideEx").onclick = () => { S.hideEx = !S.hideEx; saveSettings(); renderHome(); };
 $("startAll").onclick = () => startSession(CARDS, "全単元");
 
 /* ---------- STUDY ----------
@@ -459,6 +463,7 @@ function renderCard() {
   const fx = $("fEx"), bx = $("bEx");
   fx.classList.toggle("hidden", !c.ex);
   fx.innerHTML = S.reverse ? jaHTML : enHTML;
+  if (S.hideEx) fx.classList.add("hidden"); // 例文を隠す：表面だけ隠し、裏面では見られる
   bx.classList.toggle("hidden", !c.ex);
   bx.innerHTML = enHTML + jaHTML;
   $("bN").textContent = c.n || "";
